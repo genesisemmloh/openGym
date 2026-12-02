@@ -1,10 +1,10 @@
 import { describe, it, expect, vi } from 'vitest'
-import { groupOf, fetchGroup, fetchGroups, groupAction, joinLink, showCode, placeOf } from './group.js'
+import { groupOf, fetchGroup, fetchGroups, groupAction, joinLink, showCode, placeOf, rankBy } from './group.js'
 
 describe('group', () => {
   it('reads the switch, the name, the area and the Home group', () => {
-    expect(groupOf({})).toEqual({ share: false, alias: '', area: '', main: '' })
-    expect(groupOf({ group: { share: true, alias: 'Dominic', area: 'IT', main: 'g1' } })).toEqual({ share: true, alias: 'Dominic', area: 'IT', main: 'g1' })
+    expect(groupOf({})).toEqual({ share: false, alias: '', area: '', main: '', lifts: false, body: false })
+    expect(groupOf({ group: { share: true, alias: 'Dominic', area: 'IT', main: 'g1', lifts: true, body: 'yes' } })).toEqual({ share: true, alias: 'Dominic', area: 'IT', main: 'g1', lifts: true, body: false })
   })
   it('shares a place on equal counts', () => {
     const m = [{ week: 4, month: 9 }, { week: 4, month: 5 }, { week: 2, month: 5 }]
@@ -24,5 +24,24 @@ describe('group', () => {
     expect(p.mock.calls[0][0]).toBe('/api/groups/join')
     expect(JSON.parse(p.mock.calls[0][1].body)).toEqual({ code: 'X' })
     await expect(fetchGroup('2026-11-18', async () => ({ ok: false, status: 401 }))).rejects.toThrow()
+  })
+})
+
+describe('ranking by metric', () => {
+  const m = [
+    { alias: 'Ana', week: 3, month: 9, streak: 2, volWeek: 4000, adhWeek: 100, prWeek: 1, bwPct: -1.5 },
+    { alias: 'Bo', week: 4, month: 6, streak: 1, adhWeek: 50, prWeek: 2, bwPct: null },
+    { alias: 'Cy', week: 1, month: 2, streak: 0, volWeek: 9000, adhWeek: null, prWeek: 0, bwPct: 0.8 },
+  ]
+  it('ranks those who show a metric, best first, and lists the others apart', () => {
+    expect(rankBy(m, 'workouts', 'week').ranked.map(x => x.alias)).toEqual(['Bo', 'Ana', 'Cy'])
+    const vol = rankBy(m, 'volume', 'week')
+    expect(vol.ranked.map(x => x.alias)).toEqual(['Cy', 'Ana'])
+    expect(vol.hidden.map(x => x.alias)).toEqual(['Bo'])
+    expect(rankBy(m, 'consistency', 'week').hidden.map(x => x.alias)).toEqual(['Cy'])
+    expect(rankBy(m, 'records', 'week').ranked.map(x => x.alias)).toEqual(['Bo', 'Ana', 'Cy'])
+  })
+  it('ranks body weight change lowest first', () => {
+    expect(rankBy(m, 'body', 'week').ranked.map(x => x.alias)).toEqual(['Ana', 'Cy'])
   })
 })

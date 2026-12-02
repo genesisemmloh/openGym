@@ -29,7 +29,7 @@ test('create, join with any spelling of the code, and be in several groups', () 
   assert.deepEqual(anas.map(g => [g.name, g.isOwner, g.count]), [['Oficina IT', true, 2], ['Amigos', false, 2]]);
   assert.deepEqual(anas[0].members.map(m => [m.alias, m.week, m.me, !!m.key]), [['Bo', 2, false, true], ['Ana', 1, true, true]]);
   assert.equal(anas[1].members.some(m => m.key), false); // only the owner sees member keys
-  assert.deepEqual(anas[0].totals, { week: 3, month: 3, minMonth: 180 });
+  assert.deepEqual(anas[0].totals, { week: 3, month: 3, minMonth: 180, volMonth: 0 });
   assert.equal(JSON.stringify(anas).includes('workouts'), false);
 });
 

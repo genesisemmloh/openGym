@@ -8,7 +8,9 @@ import { copyText } from '../lib/clipboard.js'
 import Icon from '../components/Icon.jsx'
 import { Button, Segmented, Switch, TextField } from '../components/ui.jsx'
 import { confirmSheet } from '../sheets.jsx'
-import { groupOf, fetchGroup, fetchGroups, groupAction, joinLink, showCode, placeOf, ALIAS_MAX, AREA_MAX, NAME_MAX } from '../lib/group.js'
+import { groupOf, fetchGroup, fetchGroups, groupAction, joinLink, showCode, placeOf, rankBy, METRICS, ALIAS_MAX, AREA_MAX, NAME_MAX } from '../lib/group.js'
+import { EXIDX } from '../lib/exercises.js'
+import { exerciseNameText } from '../lib/format.js'
 import './Group.css'
 
 // The Group screen (fork module, lib/group.js): your groups, each with its board, a way to create
@@ -29,6 +31,8 @@ export function useGroups(S) {
     fetchGroups(today).then(g => { setGroups(g); setErr(false) }).catch(() => setErr(true))
     if (share) fetchGroup(today).then(setServer).catch(() => setServer(null)); else setServer(null)
   }, [share])
+  // A switch flipped here is in the profile a moment later (the debounced push), so the boards are asked again shortly after.
+  useEffect(() => { const id = setTimeout(reload, 1500); return () => clearTimeout(id) }, [S.group?.lifts, S.group?.body]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { reload() }, [reload, (S.workouts || []).length, S.group?.alias, S.group?.area]) // eslint-disable-line react-hooks/exhaustive-deps
   return { groups, server, err, reload }
 }
@@ -106,7 +110,7 @@ export default function Group() {
   const list = groups || []
   const current = sel === SERVER ? null : list.find(x => x.id === sel) || list.find(x => x.id === g.main) || list[0] || null
   const showServer = sel === SERVER || (!current && g.share)
-  const board = showServer ? (server?.joined ? { name: t('Whole server'), members: server.members, totals: server.totals } : null) : current
+  const board = showServer ? (server?.joined ? { name: t('Whole server'), members: server.members, totals: server.totals, lifts: server.lifts } : null) : current
 
   return <>
     <div className="hdr"><button className="iconbtn" data-back="/home" onClick={() => nav('/home')} aria-label={t('Home')}><Icon name="chevronLeft" /></button>
@@ -127,7 +131,7 @@ export default function Group() {
     {groups && !list.length && !g.share && <div className="card grp-card grp-empty"><Icon name="trophy" />
       <div>{t('You are not in a group yet. Create one and invite your friends or colleagues with its code, or join one with a code you got.')}</div></div>}
 
-    {board && <Board board={board} period={period} setPeriod={setPeriod} isOwner={!showServer && current?.isOwner}
+    {board && <Board board={board} period={period} setPeriod={setPeriod} isOwner={!showServer && current?.isOwner} unit={S.unit === 'lb' ? 'lb' : 'kg'}
       onRemove={m => confirmSheet({ title: t('Remove {0}?', m.alias), message: t('They leave the group and stop seeing its board. They can join again with the code.'), confirmText: t('Remove'), danger: true,
         onConfirm: () => act('remove', { id: current.id, key: m.key }) })} />}
 
@@ -146,37 +150,115 @@ export default function Group() {
           <span className="small dim">{t('Everyone on this server who switches this on sees each other, group or not.')}</span></span>
         <Switch checked={g.share} onChange={v => set({ share: !!v })} aria-label={t('Also show me on the whole server’s board')} />
       </div>
-      <div className="small dim grp-privacy">{t('Only how often you train is shared: workouts, minutes and your streak. Never weights, routines, body weight or Wellbeing.')}</div>
+      <div className="small dim grp-privacy">{t('Your groups, and the whole server’s board if you are on it, always see how often you train: workouts, minutes, streak, records broken and how much of your week plan you kept.')}</div>
+      <div className="grp-switch">
+        <span><b>{t('Share my weights')}</b>
+          <span className="small dim">{t('The volume you move and your best estimated max on each lift, to compare lifts you do in common.')}</span></span>
+        <Switch checked={g.lifts} onChange={v => set({ lifts: !!v })} aria-label={t('Share my weights')} />
+      </div>
+      <div className="grp-switch">
+        <span><b>{t('Share my body weight change')}</b>
+          <span className="small dim">{t('Never your weight itself: only its change over 30 days in %, and your lifts per kg of body weight.')}</span></span>
+        <Switch checked={g.body} onChange={v => set({ body: !!v })} aria-label={t('Share my body weight change')} />
+      </div>
+      <div className="small dim grp-privacy">{t('Never shared: your workouts set by set, routines, notes, photos or anything of Wellbeing.')}</div>
     </section>
   </>
 }
 
-function Board({ board, period, setPeriod, isOwner, onRemove }) {
-  const count = m => (period === 'week' ? m.week : m.month)
-  const min = m => (period === 'week' ? m.minWeek : m.minMonth)
-  const members = [...board.members].sort((a, b) => count(b) - count(a) || b.streak - a.streak || a.alias.localeCompare(b.alias))
+const LB = 0.45359237
+const METRIC_OPTIONS = () => [
+  { value: 'workouts', label: t('Workouts'), icon: 'dumbbell' },
+  { value: 'minutes', label: t('Minutes'), icon: 'clock' },
+  { value: 'volume', label: t('Volume'), icon: 'barbell' },
+  { value: 'records', label: t('Records'), icon: 'medal' },
+  { value: 'consistency', label: t('Consistency'), icon: 'checkCircle' },
+  { value: 'body', label: t('Body weight'), icon: 'scale' },
+]
+
+function Board({ board, period, setPeriod, isOwner, onRemove, unit }) {
+  const [view, setView] = useState('ranking')
+  const [metric, setMetric] = useState('workouts')
+  const n = v => Math.round(v).toLocaleString(dateLocale())
+  const w = kg => (unit === 'lb' ? kg / LB : kg)
+  const { ranked, hidden } = rankBy(board.members, metric, period)
+  const get = m => METRICS[metric].get(m, period)
+  const shown = m => {
+    const v = get(m)
+    if (metric === 'workouts') return [n(v), t('{0} min', n(m[period === 'week' ? 'minWeek' : 'minMonth']))]
+    if (metric === 'minutes') return [t('{0} min', n(v)), '']
+    if (metric === 'volume') return [`${n(w(v))} ${unit}`, '']
+    if (metric === 'records') return [n(v), v === 1 ? t('1 record') : t('{0} records', n(v))]
+    if (metric === 'consistency') return [`${v} %`, t('of the planned days')]
+    return [`${v > 0 ? '+' : ''}${v.toLocaleString(dateLocale(), { maximumFractionDigits: 1 })} %`, t('last 30 days')]
+  }
+  const hiddenWhy = metric === 'volume' ? t('These people do not share their weights.')
+    : metric === 'consistency' ? t('These people have no week plan, or train on a loop.')
+      : metric === 'body' ? t('These people do not share their body weight, or have no weigh-ins in the last 30 days.') : ''
   return <>
     <section className="card grp-card grp-totals">
       <div><div className="grp-big">{board.totals.week}</div><div className="small dim">{t('Workouts this week, together')}</div></div>
       <div><div className="grp-big">{board.totals.month}</div><div className="small dim">{t('This month, together')}</div></div>
-      <div><div className="grp-big">{Math.round(board.totals.minMonth / 60).toLocaleString(dateLocale())}</div><div className="small dim">{t('Hours this month')}</div></div>
+      {board.totals.volMonth > 0
+        ? <div><div className="grp-big">{(w(board.totals.volMonth) / 1000).toLocaleString(dateLocale(), { maximumFractionDigits: 1 })} t</div><div className="small dim">{unit === 'lb' ? t('Thousand lb moved this month') : t('Tonnes moved this month')}</div></div>
+        : <div><div className="grp-big">{n(board.totals.minMonth / 60)}</div><div className="small dim">{t('Hours this month')}</div></div>}
     </section>
-    <Segmented className="grp-seg" value={period} onChange={setPeriod} options={[{ value: 'week', label: t('This week') }, { value: 'month', label: t('This month') }]} />
-    <section className="card grp-card">
-      <ol className="grp-list">
-        {members.map((m, i) => {
-          const place = placeOf(members, i, count)
-          return <li key={i} className={'grp-row' + (m.me ? ' me' : '')}>
-            <span className={'grp-place p' + place}>{place <= 3 && count(m) > 0 ? <Icon name="medal" /> : place}</span>
-            <span className="grp-who"><span className="grp-name">{m.alias}{m.me && <span className="grp-you">{t('You')}</span>}{m.owner && <Icon name="crown" className="grp-crown" />}</span>
-              <span className="small dim">{[m.area, m.streak > 0 ? t('{0} week streak', m.streak) : ''].filter(Boolean).join(' · ')}</span></span>
-            <span className="grp-n"><b>{count(m)}</b><span className="small dim">{t('{0} min', min(m))}</span></span>
-            {isOwner && !m.me && m.key && <button className="iconbtn grp-rm" onClick={() => onRemove(m)} aria-label={t('Remove {0}', m.alias)}><Icon name="xmark" /></button>}
-          </li>
-        })}
-      </ol>
-      {members.length === 1 && <div className="small dim grp-alone">{t('For now it is only you. Share the code below with your friends or colleagues.')}</div>}
-    </section>
+    <Segmented className="grp-seg" value={view} onChange={setView} options={[{ value: 'ranking', label: t('Ranking') }, { value: 'lifts', label: t('Lifts') }]} />
+    {view === 'ranking' ? <>
+      <div className="chips grp-metrics">
+        {METRIC_OPTIONS().map(o => <button key={o.value} type="button" className={'chip nocap' + (metric === o.value ? ' on' : '')} aria-pressed={metric === o.value}
+          onClick={() => setMetric(o.value)}><Icon name={o.icon} />{o.label}</button>)}
+      </div>
+      {metric !== 'body' && <Segmented className="grp-seg" value={period} onChange={setPeriod} options={[{ value: 'week', label: t('This week') }, { value: 'month', label: t('This month') }]} />}
+      <section className="card grp-card">
+        {ranked.length > 0 ? <ol className="grp-list">
+          {ranked.map((m, i) => {
+            const place = placeOf(ranked, i, get)
+            const [big, small] = shown(m)
+            const good = metric === 'body' ? get(m) < 0 : get(m) > 0
+            return <li key={i} className={'grp-row' + (m.me ? ' me' : '')}>
+              <span className={'grp-place p' + place}>{place <= 3 && good ? <Icon name="medal" /> : place}</span>
+              <span className="grp-who"><span className="grp-name">{m.alias}{m.me && <span className="grp-you">{t('You')}</span>}{m.owner && <Icon name="crown" className="grp-crown" />}</span>
+                <span className="small dim">{[m.area, m.streak > 0 ? t('{0} week streak', m.streak) : ''].filter(Boolean).join(' · ')}</span></span>
+              <span className="grp-n"><b>{big}</b>{small && <span className="small dim">{small}</span>}</span>
+              {isOwner && !m.me && m.key && <button className="iconbtn grp-rm" onClick={() => onRemove(m)} aria-label={t('Remove {0}', m.alias)}><Icon name="xmark" /></button>}
+            </li>
+          })}
+        </ol> : <div className="small dim">{t('Nobody here shares this yet.')}</div>}
+        {hidden.length > 0 && <div className="small dim grp-hidden">{hiddenWhy} {hidden.map(m => m.alias).join(', ')}</div>}
+        {board.members.length === 1 && <div className="small dim grp-alone">{t('For now it is only you. Share the code below with your friends or colleagues.')}</div>}
+      </section>
+    </> : <Lifts lifts={board.lifts || []} unit={unit} w={w} />}
+  </>
+}
+
+/** The lifts two or more people share: each one's best estimated max of the last 90 days, or per kg of body weight. */
+function Lifts({ lifts, unit, w }) {
+  const [rel, setRel] = useState(false)
+  const anyRel = lifts.some(l => l.people.some(p => p.rel != null))
+  if (!lifts.length) return <section className="card grp-card small dim">{t('Lifts show up here once two or more people who share their weights do the same exercise. Switch “Share my weights” on below.')}</section>
+  return <>
+    {anyRel && <div className="grp-switch grp-rel">
+      <span><b>{t('Per kg of body weight')}</b><span className="small dim">{t('Fairer between a lighter and a heavier person. Only for those who share their body weight.')}</span></span>
+      <Switch checked={rel} onChange={v => setRel(!!v)} aria-label={t('Per kg of body weight')} />
+    </div>}
+    {lifts.map(l => {
+      const rows = rel ? l.people.filter(p => p.rel != null).sort((a, b) => b.rel - a.rel) : l.people
+      const name = EXIDX[l.id] ? exerciseNameText(EXIDX[l.id]) : l.name || l.id
+      return <section key={l.id} className="card grp-card">
+        <h2 className="grp-h grp-lift">{name}</h2>
+        <ol className="grp-list">
+          {rows.map((p, i) => <li key={i} className={'grp-row' + (p.me ? ' me' : '')}>
+            <span className={'grp-place p' + (i + 1)}>{i < 3 ? <Icon name="medal" /> : i + 1}</span>
+            <span className="grp-who"><span className="grp-name">{p.alias}{p.me && <span className="grp-you">{t('You')}</span>}</span></span>
+            <span className="grp-n"><b>{rel ? `${p.rel.toLocaleString(dateLocale(), { maximumFractionDigits: 2 })} ×` : `${Math.round(w(p.kg)).toLocaleString(dateLocale())} ${unit}`}</b>
+              <span className="small dim">{rel ? t('body weight') : t('estimated max')}</span></span>
+          </li>)}
+        </ol>
+        {rel && rows.length < l.people.length && <div className="small dim grp-hidden">{t('{0} more without body weight', l.people.length - rows.length)}</div>}
+      </section>
+    })}
+    <div className="tiny dim grp-foot">{t('Estimated one-rep max (Epley) from the best set of the last 90 days. A guide to compare, not a test.')}</div>
   </>
 }
 

@@ -10,10 +10,38 @@ export const NAME_MAX = 40
 
 const clip = (v, n) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').slice(0, n) : '')
 
-/** { share, alias, area, main } of this profile. `main` is the group the Home card shows. */
+/**
+ * { share, alias, area, main, lifts, body } of this profile. `main` is the group the Home card shows;
+ * `lifts` shows your weights on the boards (volume, best lifts), `body` your body weight change in %.
+ */
 export function groupOf(S) {
   const g = S && typeof S.group === 'object' && S.group ? S.group : {}
-  return { share: g.share === true, alias: clip(g.alias, ALIAS_MAX), area: clip(g.area, AREA_MAX), main: typeof g.main === 'string' ? g.main : '' }
+  return {
+    share: g.share === true, alias: clip(g.alias, ALIAS_MAX), area: clip(g.area, AREA_MAX), main: typeof g.main === 'string' ? g.main : '',
+    lifts: g.lifts === true, body: g.body === true,
+  }
+}
+
+/**
+ * The metrics a board can rank by. `get(m, period)` is a member's value, null when they do not
+ * show it; `low` ranks the lowest first.
+ */
+export const METRICS = {
+  workouts: { get: (m, p) => (p === 'week' ? m.week : m.month) },
+  minutes: { get: (m, p) => (p === 'week' ? m.minWeek : m.minMonth) },
+  volume: { get: (m, p) => (p === 'week' ? m.volWeek : m.volMonth) ?? null },
+  records: { get: (m, p) => (p === 'week' ? m.prWeek : m.prMonth) ?? 0 },
+  consistency: { get: (m, p) => (p === 'week' ? m.adhWeek : m.adhMonth) ?? null },
+  body: { get: m => m.bwPct ?? null, low: true },
+}
+
+/** Members ranked by `metric` over `period`: who shows it first (best first), the others after. */
+export function rankBy(members, metric, period) {
+  const { get, low } = METRICS[metric] || METRICS.workouts
+  const has = (members || []).filter(m => get(m, period) != null)
+  const not = (members || []).filter(m => get(m, period) == null)
+  has.sort((a, b) => (low ? get(a, period) - get(b, period) : get(b, period) - get(a, period)) || b.streak - a.streak || a.alias.localeCompare(b.alias))
+  return { ranked: has, hidden: not.sort((a, b) => a.alias.localeCompare(b.alias)) }
 }
 
 const get = async (url, fetchFn) => {

@@ -433,8 +433,10 @@ paths:
       operationId: getGroup
       summary: The Group board (fork)
       description: |
-        The people on this server who chose to share how often they train (`S.group.share`),
-        with counts only: workouts this week and this month, minutes, and the week streak.
+        The people on this server who chose to share how often they train (`S.group.share`):
+        workouts, minutes, streak, records broken and how much of the week plan was kept. Volume
+        and the `lifts` they share (best estimated max per lift) only for people who switched
+        `S.group.lifts` on; body weight only as a change in % and lifts per kg, with `S.group.body`.
         A caller who does not share gets `joined: false` and how many people do, never the list.
       parameters:
         - { name: today, in: query, required: false, schema: { type: string, format: date } }
@@ -457,9 +459,10 @@ paths:
       operationId: getGroups
       summary: Your groups and their boards (fork)
       description: |
-        The groups you are in, each with its join code and its board (counts only: workouts this
-        week and month, minutes, week streak). Whoever runs a group also gets each member's `key`,
-        to remove someone. Joining a group is consenting to show it these counts.
+        The groups you are in, each with its join code and its board, built as the server board
+        (GET /api/group): counts for everyone, weights and body weight only for members who switched
+        them on. Whoever runs a group also gets each member's `key`, to remove someone. Joining a
+        group is consenting to show it the counts.
       parameters:
         - { name: today, in: query, required: false, schema: { type: string, format: date } }
       responses:

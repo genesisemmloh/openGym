@@ -1,6 +1,7 @@
 // Groups (fork): people on this server who train "together". Anyone signed in can create a group
 // and gets a join code; anyone with the code joins; you can be in several; joining a group is the
-// consent to show that group how often you train (counts only, api/group.js memberStats). The
+// consent to show that group how often you train (counts only, api/group.js memberStats); weights
+// and body weight only with their own switches (group.js groupSettings `lifts` and `body`). The
 // one who created a group runs it (rename, new code, remove someone, delete); if they leave, the
 // longest-standing member takes over, and the last one out deletes it.
 //
@@ -8,7 +9,7 @@
 // shared between accounts, so it cannot live in one profile's state. Pure over the array it is
 // given, so the rules are tested (test/groups.test.js); server.js saves db after a change.
 import crypto from 'node:crypto';
-import { groupSettings, memberStats } from './group.js';
+import { boardOf } from './group.js';
 
 export const NAME_MAX = 40;
 export const MAX_GROUPS_PER_USER = 20;
@@ -110,16 +111,10 @@ export function deleteGroup(groups, uid, id) {
 export function myGroups(groups, uid, people, today) {
   return mine(groups, uid).map(g => {
     const isOwner = g.owner === uid;
-    const members = g.members.filter(m => people.has(m.uid)).map(m => {
-      const p = people.get(m.uid);
-      const s = groupSettings(p.S);
-      return {
-        alias: s.alias || cleanName(p.name).slice(0, 24) || '?', area: s.area, me: m.uid === uid, owner: m.uid === g.owner,
-        ...(isOwner ? { key: memberKey(g.id, m.uid) } : {}), ...memberStats(p.S, today),
-      };
-    });
-    members.sort((a, b) => b.week - a.week || b.month - a.month || b.streak - a.streak || a.alias.localeCompare(b.alias));
-    const totals = members.reduce((t, m) => ({ week: t.week + m.week, month: t.month + m.month, minMonth: t.minMonth + m.minMonth }), { week: 0, month: 0, minMonth: 0 });
-    return { id: g.id, name: g.name, code: g.code, isOwner, count: members.length, members, totals };
+    const b = boardOf(g.members.filter(m => people.has(m.uid)).map(m => ({
+      ...people.get(m.uid), me: m.uid === uid,
+      extra: { owner: m.uid === g.owner, ...(isOwner ? { key: memberKey(g.id, m.uid) } : {}) },
+    })), today);
+    return { id: g.id, name: g.name, code: g.code, isOwner, count: b.members.length, ...b };
   });
 }

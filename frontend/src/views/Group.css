@@ -45,3 +45,11 @@
 .grp-admin .btn{justify-content:flex-start}
 .grp-rm{flex:none;color:var(--label-2)}
 .grp-crown{width:14px;height:14px;color:var(--yellow);margin-inline-start:6px;vertical-align:-2px}
+/* Ranking by metric, and the lifts in common */
+.grp-metrics{flex-wrap:wrap;overflow-x:visible;margin:4px 0 8px}
+.grp-metrics .chip{min-height:38px;padding:6px 12px;display:inline-flex;align-items:center;gap:6px}
+.grp-metrics .chip svg{width:15px;height:15px}
+.grp-hidden{margin-top:10px}
+.grp-rel{margin:0 0 12px;padding:12px 14px;border-radius:14px;background:rgba(128,128,128,.12)}
+.grp-lift{text-transform:capitalize;margin-bottom:8px}
+.grp-foot{margin:4px 4px 16px}
