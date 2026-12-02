@@ -131,6 +131,47 @@ export function memberStats(S, today, { lifts = false, body = false } = {}) {
   return out;
 }
 
+/** A { from, to } range of ISO days, from <= to, at most a year and a day long; else null. */
+export function cleanRange(from, to) {
+  if (!ISO.test(String(from || '')) || !ISO.test(String(to || '')) || from > to) return null;
+  return Date.parse(to + 'T12:00:00Z') - Date.parse(from + 'T12:00:00Z') <= 366 * DAY ? { from, to } : null;
+}
+
+/**
+ * One profile's numbers from `from` to `to` (ISO days, inclusive): { workouts, minutes, prs, adh,
+ * days } and, with `lifts`, volume (kg). `days` is the sorted list of days trained. A record (pr)
+ * beats every session before it, from before the range too.
+ */
+export function rangeStats(S, from, to, { lifts = false } = {}) {
+  const out = { workouts: 0, minutes: 0, prs: 0, adh: null, days: [] };
+  let volume = 0;
+  const days = new Set();
+  const best = new Map();
+  const ws = list(S?.workouts).filter(w => w && ISO.test(w.d || '') && w.d <= to).sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
+  for (const w of ws) {
+    const inside = w.d >= from;
+    if (inside) { out.workouts++; out.minutes += minutesOf(w); days.add(w.d); }
+    for (const en of list(w.entries)) {
+      if (!en || typeof en.id !== 'string') continue;
+      let top = 0;
+      for (const s of list(en.sets)) {
+        if (!doneWork(s)) continue;
+        const kg = kgOf(num(s.w), S), reps = num(s.r ?? s.reps);
+        top = Math.max(top, e1rm(kg, reps));
+        if (inside && kg > 0 && reps > 0) volume += kg * reps;
+      }
+      if (!(top > 0)) continue;
+      const before = best.get(en.id) || 0;
+      if (inside && before > 0 && top > before + 0.01) out.prs++;
+      if (top > before) best.set(en.id, top);
+    }
+  }
+  out.days = [...days].sort();
+  out.adh = adherence(plannedDays(S), days, from, to);
+  if (lifts) out.volume = Math.round(volume);
+  return out;
+}
+
 /**
  * The best estimated max of each catalogue lift over the last LIFT_DAYS days, in kg:
  * Map id → kg. Exercises of a person's own are left out: another person cannot have the same one.
@@ -180,15 +221,22 @@ const order = (a, b) => b.week - a.week || b.month - a.month || b.streak - a.str
  * A board from `people` ([{ uid, name, S, me, ...extra }]): members with their numbers (each one only
  * what that person chose to show), the totals, and the lifts they share.
  */
-export function boardOf(people, today) {
+export function boardOf(people, today, range = null) {
   const rows = people.map(p => {
     const g = groupSettings(p.S);
     return { p, g, alias: g.alias || clip(p.name, ALIAS_MAX) || '?' };
   });
-  const members = rows.map(({ p, g, alias }) => ({
-    alias, area: g.area, me: !!p.me, lifts: g.lifts, body: g.body, ...(p.extra || {}),
-    ...memberStats(p.S, today, { lifts: g.lifts, body: g.body }),
-  })).sort(order);
+  // With a range of your own, each member also carries its numbers over that range (no day list:
+  // a board shows totals, and which days someone trained is a challenge's business).
+  const r = range && cleanRange(range.from, range.to < today ? range.to : today);
+  const members = rows.map(({ p, g, alias }) => {
+    const inRange = r ? rangeStats(p.S, r.from, r.to, { lifts: g.lifts }) : null;
+    if (inRange) delete inRange.days;
+    return {
+      alias, area: g.area, me: !!p.me, lifts: g.lifts, body: g.body, ...(p.extra || {}),
+      ...memberStats(p.S, today, { lifts: g.lifts, body: g.body }), ...(inRange ? { range: inRange } : {}),
+    };
+  }).sort(order);
   const totals = members.reduce((t, m) => ({ week: t.week + m.week, month: t.month + m.month, minMonth: t.minMonth + m.minMonth, volMonth: t.volMonth + (m.volMonth || 0) }),
     { week: 0, month: 0, minMonth: 0, volMonth: 0 });
   const lifts = commonLifts(rows.filter(r => r.g.lifts).map(r => ({ S: r.p.S, alias: r.alias, me: !!r.p.me, body: r.g.body })), today);
@@ -200,12 +248,12 @@ export function boardOf(people, today) {
  * left out): everyone who switched `share` on. { joined, count, members, totals, lifts }.
  * Someone who does not share gets only how many people do, never the list.
  */
-export function groupBoard(people, meUid, today) {
+export function groupBoard(people, meUid, today, range = null) {
   const sharing = people.filter(p => groupSettings(p.S).share);
   const me = people.find(p => p.uid === meUid);
   const joined = !!me && groupSettings(me.S).share;
   if (!joined) return { joined: false, count: sharing.length, members: [], totals: null, lifts: [] };
-  const b = boardOf(sharing.map(p => ({ ...p, me: p.uid === meUid })), today);
+  const b = boardOf(sharing.map(p => ({ ...p, me: p.uid === meUid })), today, range);
   return { joined: true, count: b.members.length, ...b };
 }
 

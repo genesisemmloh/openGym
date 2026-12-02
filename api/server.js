@@ -44,8 +44,8 @@ import { createIntegrations } from './integrations/index.js';
 import { integrationRoutes } from './integrations/routes.js';
 import { buildIcs } from './integrations/calendar.js';
 import { createFoodSearch } from './food-search.js';
-import { groupBoard, todayFrom } from './group.js';
-import { createGroup, joinGroup, leaveGroup, renameGroup, newGroupCode, removeMember, deleteGroup, myGroups } from './groups.js';
+import { groupBoard, todayFrom, cleanRange } from './group.js';
+import { createGroup, joinGroup, leaveGroup, renameGroup, newGroupCode, removeMember, deleteGroup, myGroups, createChallenge, deleteChallenge } from './groups.js';
 const foodSearch = createFoodSearch();
 import { deriveKey, seal as sealText, open as openSealed } from './integrations/crypto.js';
 import { excusedOn, nudgeFor, nudgeWindowOpen, toneOf } from './nudge.js';
@@ -2654,7 +2654,8 @@ const routes = {
     if (!s) return json(res, 401, { error: 'not signed in' });
     const u = new URL(req.url, 'http://local');
     const people = db.users.filter(x => !x.disabled).map(x => ({ uid: x.id, name: x.name, S: readStateCached(x.id) || {} }));
-    json(res, 200, groupBoard(people, s.user.id, todayFrom(u.searchParams.get('today'))));
+    const range = cleanRange(u.searchParams.get('from'), u.searchParams.get('to'));
+    json(res, 200, groupBoard(people, s.user.id, todayFrom(u.searchParams.get('today')), range));
   },
 
   // Groups (fork, groups.js): create, join with a code, leave, and for the one who runs a group,
@@ -2664,8 +2665,11 @@ const routes = {
     if (!s) return json(res, 401, { error: 'not signed in' });
     const u = new URL(req.url, 'http://local');
     const people = new Map(db.users.filter(x => !x.disabled).map(x => [x.id, { name: x.name, S: readStateCached(x.id) || {} }]));
-    json(res, 200, { groups: myGroups(db.groups, s.user.id, people, todayFrom(u.searchParams.get('today'))) });
+    const range = cleanRange(u.searchParams.get('from'), u.searchParams.get('to'));
+    json(res, 200, { groups: myGroups(db.groups, s.user.id, people, todayFrom(u.searchParams.get('today')), range) });
   },
+  'POST /api/groups/challenge': (req, res) => groupAction(req, res, (uid, b) => createChallenge(db.groups, uid, text(b.id), b)),
+  'POST /api/groups/challenge-delete': (req, res) => groupAction(req, res, (uid, b) => deleteChallenge(db.groups, uid, text(b.id), text(b.challenge))),
   'POST /api/groups/create': (req, res) => groupAction(req, res, (uid, b) => createGroup(db.groups, uid, b.name)),
   'POST /api/groups/join': (req, res) => groupAction(req, res, (uid, b) => joinGroup(db.groups, uid, b.code)),
   'POST /api/groups/leave': (req, res) => groupAction(req, res, (uid, b) => leaveGroup(db.groups, uid, text(b.id))),

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { groupOf, fetchGroup, fetchGroups, groupAction, joinLink, showCode, placeOf, rankBy } from './group.js'
+import { groupOf, fetchGroup, fetchGroups, groupAction, joinLink, showCode, placeOf, rankBy, challengePresets, rangeQuery } from './group.js'
 
 describe('group', () => {
   it('reads the switch, the name, the area and the Home group', () => {
@@ -43,5 +43,23 @@ describe('ranking by metric', () => {
   })
   it('ranks body weight change lowest first', () => {
     expect(rankBy(m, 'body', 'week').ranked.map(x => x.alias)).toEqual(['Ana', 'Cy'])
+  })
+})
+
+describe('ranges and challenges', () => {
+  it('ranks a range of your own from what the server worked out', () => {
+    const m = [{ alias: 'Ana', streak: 0, range: { workouts: 20, minutes: 900, prs: 2, adh: 80 } }, { alias: 'Bo', streak: 0, range: { workouts: 25, minutes: 800, prs: 0, adh: null } }]
+    expect(rankBy(m, 'workouts', 'custom').ranked.map(x => x.alias)).toEqual(['Bo', 'Ana'])
+    expect(rankBy(m, 'minutes', 'custom').ranked.map(x => x.alias)).toEqual(['Ana', 'Bo'])
+    expect(rankBy(m, 'consistency', 'custom').hidden.map(x => x.alias)).toEqual(['Bo'])
+    expect(rangeQuery({ from: '2026-09-01', to: '2026-12-02' })).toBe('&from=2026-09-01&to=2026-12-02')
+    expect(rangeQuery(null)).toBe('')
+  })
+  it('offers the app’s challenges around today, and advent from October on', () => {
+    const nov = challengePresets('2026-11-18')
+    expect(nov[0]).toMatchObject({ metric: 'days', target: 24, from: '2026-12-01', to: '2026-12-24' })
+    expect(nov.find(p => p.key === 'workouts')).toMatchObject({ from: '2026-11-01', to: '2026-11-30' })
+    expect(challengePresets('2027-02-10').some(p => p.metric === 'advent')).toBe(false)
+    expect(challengePresets('2027-02-10').find(p => p.key === 'weeks').to).toBe('2027-02-28')
   })
 })

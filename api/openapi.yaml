@@ -465,8 +465,10 @@ paths:
         group is consenting to show it the counts.
       parameters:
         - { name: today, in: query, required: false, schema: { type: string, format: date } }
+        - { name: from, in: query, required: false, schema: { type: string, format: date } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date } }
       responses:
-        '200': { description: Your groups. }
+        '200': { description: Your groups, each with its challenges and, with from and to, every member's numbers over that range. }
         '401': { description: Not signed in. }
   /api/groups/create:
     post:
@@ -546,6 +548,34 @@ paths:
         '401': { description: Not signed in. }
         '403': { description: You do not run that group. }
         '404': { description: Not in that group. }
+  /api/groups/challenge:
+    post:
+      tags: [meta]
+      operationId: createGroupChallenge
+      summary: Start a challenge in a group (fork)
+      description: |
+        Body `{ id, title, metric, target, team, from, to }`. `metric` is one of workouts,
+        minutes, days, weeks, volume, records, monthly (monthly challenges completed) or advent
+        (advent doors done); `team` adds everyone up toward `target` instead of each on their
+        own. Anyone in the group can start one; at most 20 per group. Progress is worked out from
+        each member's training every time GET /api/groups is asked.
+      responses:
+        '200': { description: Started. }
+        '400': { description: A title, a metric, a target and two dates are required. }
+        '401': { description: Not signed in. }
+        '404': { description: Not in that group. }
+        '409': { description: Too many challenges. }
+  /api/groups/challenge-delete:
+    post:
+      tags: [meta]
+      operationId: deleteGroupChallenge
+      summary: Delete a group challenge (fork)
+      description: Body `{ id, challenge }`. Whoever started it, or whoever runs the group.
+      responses:
+        '200': { description: Deleted. }
+        '401': { description: Not signed in. }
+        '403': { description: Neither its starter nor the one who runs the group. }
+        '404': { description: Not in that group, or no such challenge. }
   /api/me:
     get:
       tags: [auth]

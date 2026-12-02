@@ -53,3 +53,37 @@
 .grp-rel{margin:0 0 12px;padding:12px 14px;border-radius:14px;background:rgba(128,128,128,.12)}
 .grp-lift{text-transform:capitalize;margin-bottom:8px}
 .grp-foot{margin:4px 4px 16px}
+/* A range of your own on the boards */
+.grp-range{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 10px}
+.grp-range label{display:flex;align-items:center;gap:8px}
+.grp-range label>span{color:var(--label-2);font-size:.85rem}
+/* Challenges */
+.grp-ch-h{display:flex;align-items:center;gap:8px}
+.grp-ch-h svg{width:18px;height:18px}
+.grp-ch-new{margin-inline-start:auto}
+.grp-ch{padding:12px 0;border-top:var(--hair,1px) solid rgba(128,128,128,.25)}
+.grp-ch:first-of-type{border-top:0}
+.grp-ch.ended{opacity:.7}
+.grp-ch-t{display:flex;align-items:flex-start;gap:8px;margin-bottom:8px}
+.grp-ch-t>span:first-child{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.grp-ch-s{white-space:nowrap;color:var(--acc-ink);font-weight:600;padding-top:2px}
+.grp-ch-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.grp-ch-list li{display:grid;grid-template-columns:minmax(0,1fr) 1.3fr auto;gap:8px;align-items:center}
+.grp-ch-list li.me .grp-ch-who{font-weight:700}
+.grp-ch-who{display:inline-flex;align-items:center;gap:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grp-ch-ok{width:14px;height:14px;color:var(--green)}
+.grp-ch-bar{display:block;height:8px;border-radius:99px;overflow:hidden;background:rgba(128,128,128,.2)}
+.grp-ch-bar span{display:block;height:100%;border-radius:inherit;background:var(--acc)}
+.grp-ch-bar span.done{background:var(--green)}
+.grp-ch-v{white-space:nowrap;font-weight:600}
+.grp-ch-team{display:flex;flex-direction:column;gap:6px}
+.grp-days{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:3px}
+.grp-days i{width:10px;height:10px;border-radius:3px;background:rgba(128,128,128,.22)}
+.grp-days i.on{background:var(--green)}
+.grp-days i.fut{background:transparent;outline:1px dashed rgba(128,128,128,.35)}
+.grp-presets{flex-wrap:wrap;overflow-x:visible;margin-bottom:10px}
+.grp-presets .chip{min-height:36px;padding:6px 12px}
+.grp-col{flex-direction:column;align-items:flex-start !important}
+.grp-ch-new{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none}
+.grp-ch-new svg{width:15px;height:15px}
+.grp-ch-h{font-size:1.05rem}

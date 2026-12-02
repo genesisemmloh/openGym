@@ -26,12 +26,14 @@ export function groupOf(S) {
  * The metrics a board can rank by. `get(m, period)` is a member's value, null when they do not
  * show it; `low` ranks the lowest first.
  */
+// `custom` reads the numbers the server worked out over a range of your own (member.range).
+const pick = (m, p, week, month, range) => (p === 'custom' ? m.range?.[range] : p === 'week' ? m[week] : m[month])
 export const METRICS = {
-  workouts: { get: (m, p) => (p === 'week' ? m.week : m.month) },
-  minutes: { get: (m, p) => (p === 'week' ? m.minWeek : m.minMonth) },
-  volume: { get: (m, p) => (p === 'week' ? m.volWeek : m.volMonth) ?? null },
-  records: { get: (m, p) => (p === 'week' ? m.prWeek : m.prMonth) ?? 0 },
-  consistency: { get: (m, p) => (p === 'week' ? m.adhWeek : m.adhMonth) ?? null },
+  workouts: { get: (m, p) => pick(m, p, 'week', 'month', 'workouts') ?? 0 },
+  minutes: { get: (m, p) => pick(m, p, 'minWeek', 'minMonth', 'minutes') ?? 0 },
+  volume: { get: (m, p) => pick(m, p, 'volWeek', 'volMonth', 'volume') ?? null },
+  records: { get: (m, p) => pick(m, p, 'prWeek', 'prMonth', 'prs') ?? 0 },
+  consistency: { get: (m, p) => pick(m, p, 'adhWeek', 'adhMonth', 'adh') ?? null },
   body: { get: m => m.bwPct ?? null, low: true },
 }
 
@@ -51,11 +53,43 @@ const get = async (url, fetchFn) => {
 }
 
 /** The whole server's board (only for profiles that share): { joined, count, members, totals }. */
-export const fetchGroup = (today, fetchFn = globalThis.fetch) => get(`/api/group?today=${encodeURIComponent(today)}`, fetchFn)
+export const fetchGroup = (today, fetchFn = globalThis.fetch, range = null) => get(`/api/group?today=${encodeURIComponent(today)}${rangeQuery(range)}`, fetchFn)
 
 /** Your groups with their boards: [{ id, name, code, isOwner, count, members, totals }]. */
-export async function fetchGroups(today, fetchFn = globalThis.fetch) {
-  return (await get(`/api/groups?today=${encodeURIComponent(today)}`, fetchFn)).groups || []
+export async function fetchGroups(today, fetchFn = globalThis.fetch, range = null) {
+  return (await get(`/api/groups?today=${encodeURIComponent(today)}${rangeQuery(range)}`, fetchFn)).groups || []
+}
+
+/** `&from=…&to=…` for a range of your own, or nothing. */
+export const rangeQuery = r => (r && r.from && r.to ? `&from=${encodeURIComponent(r.from)}&to=${encodeURIComponent(r.to)}` : '')
+
+/** Start a challenge, or delete one, in group `id`. Resolves like groupAction. */
+export const startChallenge = (id, c, fetchFn) => groupAction('challenge', { id, ...c }, fetchFn)
+export const deleteChallenge = (id, challenge, fetchFn) => groupAction('challenge-delete', { id, challenge }, fetchFn)
+
+/**
+ * Ready-made challenges, from the app's own ones: { key, metric, target, team, from, to, title }
+ * around `today`. Titles are English source strings, translated where shown.
+ */
+export function challengePresets(today) {
+  const [y, m] = today.split('-').map(Number)
+  const pad = n => String(n).padStart(2, '0')
+  const monthEnd = `${y}-${pad(m)}-${pad(new Date(y, m, 0).getDate())}`
+  const monthStart = `${y}-${pad(m)}-01`
+  const out = [
+    { key: 'workouts', metric: 'workouts', target: 12, team: false, from: monthStart, to: monthEnd, title: '12 workouts this month' },
+    { key: 'weeks', metric: 'weeks', target: 4, team: false, from: monthStart, to: monthEnd, title: 'Train every week this month' },
+    { key: 'team', metric: 'minutes', target: 3000, team: true, from: monthStart, to: monthEnd, title: '3,000 minutes together this month' },
+    { key: 'monthly', metric: 'monthly', target: 3, team: false, from: monthStart, to: monthEnd, title: 'All three monthly challenges' },
+    { key: 'records', metric: 'records', target: 3, team: false, from: monthStart, to: monthEnd, title: '3 new records this month' },
+  ]
+  if (m >= 10) {
+    out.unshift(
+      { key: 'advent-days', metric: 'days', target: 24, team: false, from: `${y}-12-01`, to: `${y}-12-24`, title: 'Advent: train on 24 days' },
+      { key: 'advent', metric: 'advent', target: 24, team: false, from: `${y}-12-01`, to: `${y}-12-24`, title: 'Advent calendar: all 24 doors' },
+    )
+  }
+  return out
 }
 
 /** One change to a group: 'create' | 'join' | 'leave' | 'rename' | 'code' | 'remove' | 'delete'. Resolves { ok, status, body }. */
